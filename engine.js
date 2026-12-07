@@ -76,7 +76,11 @@ function applyState(R,name){
 function buildContainer(c,isLayout){
   const box=document.createElement('div'); box.style.cssText='position:absolute;inset:0;pointer-events:none'; box.dataset.cont=c.name||c.kind;
   const K={c,box,t:0,visible:c.kind==='base',ended:false,shapes:[],started:false,isLayout};
-  for(const d of c.shapes){ const R=makeShape(d,K); R.el.style.pointerEvents='auto'; box.appendChild(R.el); K.shapes.push(R); S.byG[d.g]=R; }
+  // Storyline z-order: a group's children paint at the group's own position in the stack (childLst), not where they sit in the flat list.
+  const idx={}; c.shapes.forEach((d,i)=>idx[d.g]=i);
+  const top=d=>{ let g=d.g,n=0; const P=g2=>{const x=c.shapes[idx[g2]];return x&&x.parent;}; while(P(g)&&idx[P(g)]!=null&&n++<20) g=P(g); return idx[g]; };
+  const ordered=c.shapes.map((d,i)=>[top(d),i,d]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+  for(const d of ordered){ const R=makeShape(d,K); R.el.style.pointerEvents='auto'; box.appendChild(R.el); K.shapes.push(R); S.byG[d.g]=R; }
   if(!K.visible) box.classList.add('hid');
   return K;
 }
@@ -85,7 +89,11 @@ function loadSlide(i){
   stage.innerHTML=''; const sd=C.slides[i]; RT.cur=i; RT.visited.add(i);
   S={sd,byG:{},conts:[],layers:{}};
   const lay=C.layouts[sd.layout];
-  const base={c:{...sd.base,shapes:[...(lay&&!sd.hideLayout?lay.base.shapes:[]),...sd.base.shapes],trigs:[...(lay?lay.base.trigs:[]),...sd.base.trigs]},};
+  let own=sd.base.shapes;
+  if(sd.n===1){ // Welcome: title + START show immediately, even before / without audio
+    const grp=new Set(own.filter(d=>d.html&&d.parent).map(d=>d.parent));
+    own=own.map(d=>(d.html||grp.has(d.parent))&&d.start>0?{...d,start:0}:d); }
+  const base={c:{...sd.base,shapes:[...(lay&&!sd.hideLayout?lay.base.shapes:[]),...own],trigs:[...(lay?lay.base.trigs:[]),...sd.base.trigs]},};
   const BK=buildContainer(base.c,false); BK.layoutTrigs=lay?lay.base.trigs.length:0; S.base=BK; S.conts.push(BK); stage.appendChild(BK.box);
   const allL=[...sd.layers.map(l=>[l,false]),...(lay?lay.layers.map(l=>[l,true]):[])];
   for(const [l,isL] of allL){ const K=buildContainer(l,isL); S.conts.push(K); S.layers[l.g]=K; stage.appendChild(K.box); }
@@ -168,7 +176,7 @@ RT.goto=i=>loadSlide(i);
 RT.layersVisible=()=>Object.values(S.layers).filter(L=>L.visible).map(L=>L.c.name);
 RT.S=()=>S;
 addEventListener('error',e=>RT.errors.push('js '+e.message));
-fetch('course.json?v=4').then(r=>r.json()).then(c=>{ C=c; RT.C=c; RT.types={}; for(const [n,v] of Object.entries(c.vars)){ RT.types[n]=v.type; RT.vars[n]= v.type==='bool'?(v.val==='True'): v.type==='num'?parseFloat(v.val||0): (v.val||''); }
+fetch('course.json?v=6').then(r=>r.json()).then(c=>{ C=c; RT.C=c; RT.types={}; for(const [n,v] of Object.entries(c.vars)){ RT.types[n]=v.type; RT.vars[n]= v.type==='bool'?(v.val==='True'): v.type==='num'?parseFloat(v.val||0): (v.val||''); }
   fit(); const q=new URLSearchParams(location.search); RT.speed=q.get('qa')==='1'?Math.min(16,parseFloat(q.get('speed')||'1')):1; const s0=q.get('qa')==='1'?Math.max(0,(parseInt(q.get('slide'))||1)-1):0;
   loadSlide(s0); requestAnimationFrame(frame); });
 $('startBtn').onclick=()=>{ RT.started=true; $('start').style.display='none'; fit(); };
